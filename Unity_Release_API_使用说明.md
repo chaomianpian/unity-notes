@@ -1,6 +1,6 @@
 # Unity Release API 使用说明
 
-> 用途：获取 Unity 编辑器版本、模块（SDK / NDK / GDK 等）的元数据，用来批量离线下载，替代从本地 `modules.json` 提取链接。
+> 用途：获取 Unity 编辑器版本、模块（JDK / SDK / NDK 等）的元数据，用来批量离线下载，替代从本地 `modules.json` 提取链接。
 >
 > 注意：这是国际版接口，团结引擎（unity.cn）/ 国服不能混用；接口属于官方 v1，不保证永久无变动，有风控、限流、国内网络超时等风险。
 
@@ -72,30 +72,34 @@ curl "https://services.api.unity.com/unity/editor/release/v1/releases?version=20
   - `releaseDate`：发布日期
   - `downloads[]`：下载条目（其中包含编辑器主包）
     - `url`：下载地址
-    - `size`：文件大小
-    - `modules[]`：配套模块列表（就是 SDK / NDK 等）
-      - `id`：模块标识
+    - `downloadSize`：文件大小，`value` 为数值，`unit` 为单位（`BYTE`）
+    - `integrity`：校验值，格式为 `md5-...` 或 `sha384-...`，base64 编码；很多模块为空
+    - `modules[]`：配套模块列表（Android Build Support、WebGL、文档等）
+      - `id`：模块标识，如 `android`、`webgl`
       - `name`：模块名称
       - `url`：模块下载地址
-      - `checksum`：校验值
-      - `size`：文件大小
+      - `destination`：安装或解压到哪个目录，`{UNITY_PATH}` 代表编辑器安装目录
+      - `extractedPathRename`：解压后需要改名的目录，`from` 为解压出来的名字，`to` 为要改成的名字；没有此字段表示不需要改名
+      - `integrity`：校验值
+      - `downloadSize`：文件大小
+      - `subModules[]`：子模块，字段与 `modules[]` 相同；Android 的 JDK、NDK、SDK 各组件都在 `"id": "android"` 模块的 `subModules[]` 里
 
 ## 四、提取全部下载链接（jq 工具）
 
-前提：已安装 jq。
+前提：已安装 jq。Android 的 JDK、NDK、SDK 组件在 `subModules[]` 里，提取时要连这一层一起取。
 
 ```bash
-# 一次性提取主包 + 所有模块的下载地址
+# 一次性提取主包 + 所有模块 + 子模块的下载地址
 curl "https://services.api.unity.com/unity/editor/release/v1/releases?version=2020.3.44f1&platform=WINDOWS" \
-  | jq -r '.results[].downloads[] | (.url, .modules[]?.url)' \
+  | jq -r '.results[].downloads[] | .url, (.modules[]? | .url, .subModules[]?.url)' \
   | grep -v null
 ```
 
-只提取模块（不含主包）：
+只提取模块和子模块（不含主包）：
 
 ```bash
 curl "https://services.api.unity.com/unity/editor/release/v1/releases?version=2020.3.44f1&platform=WINDOWS" \
-  | jq -r '.results[].downloads[].modules[]?.url' \
+  | jq -r '.results[].downloads[].modules[]? | .url, .subModules[]?.url' \
   | grep -v null
 ```
 
@@ -103,18 +107,16 @@ curl "https://services.api.unity.com/unity/editor/release/v1/releases?version=20
 
 ```bash
 curl "https://services.api.unity.com/unity/editor/release/v1/releases?version=2020.3.44f1&platform=WINDOWS" \
-  | jq -r '.results[].downloads[].modules[]? | "\(.name)\t\(.url)\t\(.checksum)"'
+  | jq -r '.results[].downloads[].modules[]? | "\(.name)\t\(.url)\t\(.integrity)", (.subModules[]? | "  \(.name)\t\(.url)\t\(.integrity)")'
 ```
 
 ## 五、重要风险清单
 
 1. 接口是国际版，国内访问容易超时、403、限流；
-2. 返回的 CDN 下载链接有生命周期，一段时间后可能失效；
-3. 部分模块链接可能要求鉴权；
-4. 返回的 JSON 不等于 Hub 本地目录里的 `modules.json`（本地那份是带勾选状态的状态文件）；
-5. 有频率限制，不要循环暴力请求；
-6. 老版本有可能出现模块字段缺失；
-7. 团结引擎（unity.cn）有独立接口，不能使用这个地址。
+2. 返回的 JSON 不等于 Hub 本地目录里的 `modules.json`（本地那份是带勾选状态的状态文件）；
+3. 有频率限制，不要循环暴力请求；
+4. 老版本有可能出现模块字段缺失；
+5. 团结引擎（unity.cn）有独立接口，不能使用这个地址。
 
 ## 六、备选方案（兜底）
 
